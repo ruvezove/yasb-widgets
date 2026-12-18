@@ -16,3 +16,4 @@ widgets/ruvez.shared/WatchDevice.exe
 widgets/ruvez.shortcuts/ModifierTap.exe
 widgets/ruvez.shortcuts/WatchDevice.exe
 widgets/ruvez.usb/Devices.exe
+widgets/ruvez.navigation/SyncHost.exe

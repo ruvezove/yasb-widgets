@@ -49,7 +49,7 @@ class Sync(origin.Tests):
   assert self.target.read_bytes()==b'Item {}'
   assert (self.root/'config.yaml').read_bytes()==b'preferences'
   assert (self.trust/'backup-2'/'0.old').read_bytes()==b'old'
-  with self.assertRaises(Rejected):sync.stage(self.root,self.trust,get)
+  self.assertTrue(sync.stage(self.root,self.trust,get)['current'])
  def test_unsigned(self):
   get=self.prep();self.data['assets'].pop()
   with self.assertRaisesRegex(Rejected,'no signed'):sync.stage(self.root,self.trust,get)

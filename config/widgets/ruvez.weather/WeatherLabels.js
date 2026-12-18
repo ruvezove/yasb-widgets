@@ -14,8 +14,9 @@ const icons={
     drizzle:"Морось",rainy:"Дождь",snowy:"Снег",thunderstorm:"Гроза"
 }
 function condition(code, icon) {
-    const image=String(icon || "").replace(/(?:Day|Night)$/, "")
-    const number=code === null || code === undefined || code === "" ? -1 : Number(code)
+    const image=String(icon || "").replace(/(?:[-_ ]?(?:day|night))$/i, "")
+    const number=typeof code === "number" && Number.isInteger(code) ? code
+        : typeof code === "string" && /^[0-9]{1,2}$/.test(code.trim()) ? Number(code.trim()) : -1
     return labels[number] ?? icons[image] ?? "Погода неизвестна"
 }
 function error(value, searching) {

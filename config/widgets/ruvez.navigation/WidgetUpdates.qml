@@ -17,24 +17,87 @@ Shared.AnimatedPopup {
     property string status: qsTr("Проверка и скачивание запускаются только вручную.")
     property string availableTag: ""
     property bool signedAssets: false
+    property bool reachable: false
     property bool busy: false
     property bool inspecting: false
     property int sequence: 0
     property var pending: null
     property int requestId: 0
-    readonly property string stageScript: String(Qt.resolvedUrl("Sync-Widgets.ps1")).replace(/^file:\/\/\//,"")
-    onVisibleChanged: if (!visible && inspecting) {
-        ++requestId
-        pending?.abort()
-        pending = null
-        inspecting = false
+    // The reviewed installer places this fixed local host next to the QML.
+    // QML never executes a path selected by mutable runtime state.
+    readonly property string localHost: decodeURIComponent(String(Qt.resolvedUrl("SyncHost.exe")).replace(/^file:\/\/\//,""))
+    property string workerPhase: ""
+    property bool installing: false
+    property string receipt: ""
+    property int receiptPolls: 0
+    function handoffInstall() {
+        if (!visible || !installing || !sequence) return
+        if (!reachable || !signedAssets || !availableTag) {
+            cancelInstall()
+            status = qsTr("Связь с GitHub не подтверждена. YASB не перезапускался.")
+            return
+        }
+        workerPhase = "handoff"
+        worker.command = [localHost,"handoff",String(sequence),availableTag]
+        worker.run()
+    }
+    Timer { id: installPending; interval: 1300; onTriggered: popup.handoffInstall() }
+    Timer {
+        id: receiptTimer; interval: 750; repeat: true
+        onTriggered: {
+            if (!popup.visible || !popup.receipt || ++popup.receiptPolls > 18) {
+                stop()
+                popup.busy = false
+                popup.receipt = ""
+                if (popup.visible)
+                    popup.status = qsTr("Состояние установки не подтверждено. Не запускайте её повторно до проверки.")
+                return
+            }
+            if (worker.running) return
+            popup.workerPhase = "receipt"
+            worker.command = [popup.localHost,"status",String(popup.sequence),popup.receipt]
+            worker.run()
+        }
+    }
+    function cancelInstall() {
+        if (workerPhase !== "preview" || !installing) return
+        installPending.stop()
+        sequence = 0
         busy = false
+        installing = false
+        workerPhase = ""
+        status = qsTr("Установка отменена.")
+    }
+    onVisibleChanged: if (!visible) {
+        reachable = false
+        signedAssets = false
+        reachability.stop()
+        if (installing && workerPhase === "preview") cancelInstall()
+        if (inspecting) {
+            ++requestId
+            pending?.abort()
+            pending = null
+            inspecting = false
+            busy = false
+        }
+    }
+    Timer {
+        id: reachability; interval: 45000
+        onTriggered: {
+            popup.reachable = false
+            popup.signedAssets = false
+            if (popup.workerPhase === "preview" && popup.installing) popup.cancelInstall()
+            if (!popup.busy)
+                popup.status = qsTr("Проверка GitHub устарела. Проверьте снова перед установкой.")
+        }
     }
     function checkRelease() {
         if (busy || !visible) return
         availableTag = ""
         sequence = 0
         signedAssets = false
+        reachable = false
+        reachability.stop()
         busy = true
         inspecting = true
         status = qsTr("Проверяю GitHub…")
@@ -48,14 +111,23 @@ Shared.AnimatedPopup {
             busy = false
             inspecting = false
             if (http.status !== 200) {
-                status = http.status === 404 ? qsTr("Опубликованный релиз не найден.") : qsTr("Не удалось проверить GitHub.")
+                if (http.status === 403 || http.status === 429)
+                    status = qsTr("GitHub ограничил частоту запросов. Попробуйте позже.")
+                else if (http.status === 404)
+                    status = qsTr("Опубликованный релиз не найден.")
+                else
+                    status = qsTr("GitHub недоступен. Проверьте подключение и повторите.")
                 return
             }
             try {
-                const data = JSON.parse(String(http.responseText))
-                if (typeof data.tag_name !== "string" || !/^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]{1,40})?$/.test(data.tag_name))
+                const raw = String(http.responseText)
+                if (raw.length > 131072) throw Error()
+                const data = JSON.parse(raw)
+                if (data.draft !== false || data.prerelease !== false || typeof data.tag_name !== "string" || !/^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]{1,40})?$/.test(data.tag_name))
                     throw Error()
                 availableTag = data.tag_name
+                reachable = true
+                reachability.restart()
                 const assets = Array.isArray(data.assets) ? data.assets : []
                 signedAssets = ["yasb-update.json","yasb-update.sig","yasb-update.zip"].every(n => assets.some(a => a?.name === n))
                 status = signedAssets ? qsTr("Релиз %1 доступен. Подпись ещё не проверена.").arg(availableTag)
@@ -69,24 +141,88 @@ Shared.AnimatedPopup {
         http.send()
     }
     function stageUpdate() {
-        if (!visible || busy || !signedAssets) return
+        if (!visible || busy || !reachable || !signedAssets) return
         sequence = 0
         busy = true
+        installing = true
+        workerPhase = "stage"
         status = qsTr("Скачиваю и проверяю подпись и хэши…")
-        worker.command = ["powershell.exe","-NoProfile","-NonInteractive","-File",decodeURIComponent(stageScript),"-Mode","stage"]
+        worker.command = [localHost,"stage"]
         worker.run()
     }
     function acceptStage(d) {
         worker.active = false
         if (!busy || inspecting) return
+        if (workerPhase === "receipt") {
+            workerPhase = ""
+            if (d?.pending !== false) return
+            receipt = ""
+            receiptTimer.stop()
+            busy = false
+            reachable = false
+            signedAssets = false
+            status = d.ok ? qsTr("Обновление применено.") : qsTr("Установка не завершилась. Проверьте GitHub снова.")
+            return
+        }
+        if (workerPhase === "handoff") {
+            installing = false
+            workerPhase = ""
+            if (d?.ok && d.accepted && typeof d.ticket === "string" && /^[0-9a-f]{32}$/.test(d.ticket)) {
+                receipt = d.ticket
+                receiptPolls = 0
+                receiptTimer.restart()
+                status = qsTr("Установка передана. Ожидаю подтверждения.")
+            } else {
+                reachable = false
+                signedAssets = false
+                busy = false
+                status = qsTr("Не удалось начать безопасную установку. Проверьте GitHub снова.")
+            }
+            return
+        }
         busy = false
+        installing = false
+        workerPhase = ""
+        if (d?.ok === true && (d.rolledBack === true || d.notActive === true) && typeof d.tag === "string") {
+            sequence = 0
+            reachable = false
+            signedAssets = false
+            status = d.rolledBack
+                ? qsTr("Релиз %1 откатился. Для обновления нужен релиз с более высоким номером.").arg(d.tag)
+                : qsTr("Подписанный релиз %1 проверен, но не установлен. Нужен релиз с более высоким номером.").arg(d.tag)
+            return
+        }
+        if (d?.ok === true && d.current === true && typeof d.tag === "string") {
+            availableTag = d.tag
+            sequence = 0
+            status = qsTr("Релиз %1 уже подтверждён. Нового обновления нет.").arg(availableTag)
+            return
+        }
         if (d?.ok === true && typeof d.tag === "string" && Number.isInteger(d.sequence) && d.sequence > 0 && Array.isArray(d.changes)) {
             availableTag = d.tag
             sequence = d.sequence
-            status = qsTr("Подпись релиза %1 подтверждена. Файлов к замене: %2. Ничего ещё не установлено.").arg(availableTag).arg(d.changes.length)
+            const newCount = Array.isArray(d.newWidgets) ? d.newWidgets.length : 0
+            if (!newCount && !d.changes.length) {
+                sequence = 0
+                status = qsTr("Релиз %1 подтверждён; устанавливать нечего.").arg(availableTag)
+                return
+            }
+            if (!visible) {
+                sequence = 0
+                status = qsTr("Релиз проверен. Повторите запрос установки, когда окно открыто.")
+                return
+            }
+            busy = true
+            installing = true
+            workerPhase = "preview"
+            status = qsTr("Подпись %1 проверена. Файлов к замене: %2; новых виджетов: %3. YASB перезапустится.").arg(availableTag).arg(d.changes.length).arg(newCount)
+            installPending.restart()
         } else {
             sequence = 0
-            status = qsTr("Не удалось подтвердить подписанное обновление. Профиль не менялся.")
+            reachable = false
+            signedAssets = false
+            reachability.stop()
+            status = qsTr("Загрузка или проверка не завершилась. YASB не перезапускался. Проверьте GitHub снова.")
         }
     }
     Process {
@@ -104,8 +240,10 @@ Shared.AnimatedPopup {
             popup.pending?.abort()
             popup.pending = null
             popup.inspecting = false
+            popup.reachable = false
+            popup.signedAssets = false
             popup.busy = false
-            popup.status = qsTr("GitHub не ответил вовремя.")
+            popup.status = qsTr("GitHub не ответил вовремя. Повторите проверку.")
         }
     }
     Rectangle {
@@ -120,25 +258,15 @@ Shared.AnimatedPopup {
             Button { objectName: "checkUpdate"; text: qsTr("Проверить GitHub"); enabled: !popup.busy; onClicked: popup.checkRelease() }
             Button {
                 objectName: "stageUpdate"
-                text: qsTr("Скачать и проверить")
-                enabled: !popup.busy && popup.signedAssets
+                text: qsTr("Скачать и установить")
+                enabled: !popup.busy && popup.reachable && popup.signedAssets
                 onClicked: popup.stageUpdate()
             }
-            Label {
-                visible: popup.sequence > 0
-                Layout.fillWidth: true
-                text: qsTr("Закройте YASB. Затем выполните команду в PowerShell. Если обновление прервётся, повторите команду с -Mode recover без параметра -Sequence.")
-                wrapMode: Text.Wrap
-                color: popup.theme.colors.textSecondary
-            }
-            TextArea {
-                objectName: "applyCommand"
-                visible: popup.sequence > 0
-                Layout.fillWidth: true
-                readOnly: true
-                selectByMouse: true
-                wrapMode: TextEdit.WrapAnywhere
-                text: '& "$env:USERPROFILE/.config/yasb/widgets/ruvez.navigation/Sync-Widgets.ps1" -Mode apply -Sequence ' + popup.sequence
+            Button {
+                objectName: "cancelInstall"
+                visible: popup.installing && popup.workerPhase === "preview"
+                text: qsTr("Отмена")
+                onClicked: popup.cancelInstall()
             }
         }
     }
