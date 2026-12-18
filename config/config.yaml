@@ -1,0 +1,19 @@
+# Clean example. No location, connection or personal preferences.
+update_check: false
+theme: ruvez.amoled
+bars:
+  portable:
+    layout: bar
+    screens: [primary]
+    edge: top
+    thickness: 30
+    always_on_top: true
+    hide_on_fullscreen: true
+    auto_hide: maximized
+    reserve_space: true
+    backdrop: true
+    widgets:
+      left: [ruvez.controlcenter, ruvez.displays, ruvez.widgetmenu, ruvez.music]
+      center: [ruvez.clock, ruvez.weather, ruvez.commandpalette, ruvez.navigation]
+      right: [ruvez.systray, ruvez.language, ruvez.network, ruvez.batteries, ruvez.volume, ruvez.notifications]
+      utilities: [ruvez.powermenu, ruvez.shortcuts, ruvez.drives, ruvez.msu2, ruvez.usb, ruvez.notes, ruvez.clipboard]

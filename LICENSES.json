@@ -1,0 +1,24 @@
+{
+  "stock": {
+    "distribution": "https://github.com/amnweb/yasb/releases",
+    "referenceCommit": "1e1a221c83ab5503e5ccf445155f682158eb2871",
+    "licenseFile": "licenses/YASB-MIT.txt",
+    "policy": "Use official runtime and bundled stock widgets; do not republish its Qt/Windows files."
+  },
+  "ruvez.clock, ruvez.network, ruvez.systray": {
+    "policy": "Local adaptations retain original notices. Exact original tag of local adaptations not established."
+  },
+  "ruvez.displays": {
+    "licenseFile": "config/widgets/ruvez.displays/LICENSE"
+  },
+  "ruvez.drives": {
+    "licenseFile": "config/widgets/ruvez.drives/LICENSE"
+  },
+  "others": {
+    "policy": "See PROVENANCE.md; local customizations are not inferred to have the same license merely from a package name."
+  },
+  "ruvez.controlcenter": {
+    "licenseFile": "config/widgets/ruvez.controlcenter/LICENSE",
+    "upstream": "https://github.com/amnweb/yasb-addons/tree/2b4fc0d02e714aa76bf9e36c2ffcb959dba64681/widgets/amnweb/controlcenter/2"
+  }
+}

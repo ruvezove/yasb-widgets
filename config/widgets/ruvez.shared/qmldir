@@ -1,0 +1,5 @@
+AnimatedPopup 1.0 AnimatedPopup.qml
+singleton DeviceEvents 1.0 DeviceEvents.qml
+singleton PopupCoordinator 1.0 PopupCoordinator.qml
+RoundAction 1.0 RoundAction.qml
+singleton PhonePowerPolicy 1.0 PhonePowerPolicy.qml

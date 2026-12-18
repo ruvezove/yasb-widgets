@@ -1,0 +1,8 @@
+{
+  "id": "ruvez.controlcenter",
+  "type": "widget",
+  "title": "Центр управления",
+  "description": "Звук, яркость, уведомления и устройства Bluetooth: подключённые, ближайшие и сохранённые.",
+  "version": 2,
+  "released": "2026-12-12"
+}
